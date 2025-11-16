@@ -1,0 +1,328 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Seed script configuration
+// Run with: npm run db:seed
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Multi-tenant: Organization/Company
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users           User[]
+  leads           Lead[]
+  trips           Trip[]
+  bookings        Booking[]
+  suppliers       Supplier[]
+  subscriptions   Subscription[]
+  departments     Department[]
+  activities      Activity[]
+  notifications   Notification[]
+
+  @@map("organizations")
+}
+
+// User with role-based access
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  name           String?
+  password       String
+  role           UserRole @default(USER)
+  departmentId   String?
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department     Department?  @relation(fields: [departmentId], references: [id])
+  leads          Lead[]       @relation("LeadOwner")
+  trips          Trip[]
+  bookings       Booking[]
+  activities     Activity[]
+  notifications  Notification[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  USER
+}
+
+// Department for transparency
+model Department {
+  id             String   @id @default(cuid())
+  name           String
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users          User[]
+  leads          Lead[]
+  trips          Trip[]
+  bookings       Booking[]
+
+  @@map("departments")
+}
+
+// Lead Management
+model Lead {
+  id             String      @id @default(cuid())
+  firstName      String
+  lastName       String
+  email          String
+  phone          String?
+  status         LeadStatus  @default(NEW)
+  source         String?
+  notes          String?
+  organizationId String
+  ownerId        String?
+  departmentId   String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner          User?        @relation("LeadOwner", fields: [ownerId], references: [id])
+  department     Department?  @relation(fields: [departmentId], references: [id])
+  trips          Trip[]
+
+  @@map("leads")
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+}
+
+// Trip Planning
+model Trip {
+  id             String       @id @default(cuid())
+  name           String
+  description    String?
+  destination    String
+  startDate      DateTime
+  endDate        DateTime
+  budget         Float?
+  status         TripStatus   @default(DRAFT)
+  organizationId String
+  leadId         String?
+  createdById    String
+  departmentId   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead?        @relation(fields: [leadId], references: [id])
+  createdBy      User         @relation(fields: [createdById], references: [id])
+  department     Department?  @relation(fields: [departmentId], references: [id])
+  bookings       Booking[]
+  activities     Activity[]
+
+  @@map("trips")
+}
+
+enum TripStatus {
+  DRAFT
+  PLANNING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// Booking System
+model Booking {
+  id             String         @id @default(cuid())
+  tripId         String
+  supplierId     String
+  bookingType    BookingType
+  status         BookingStatus @default(PENDING)
+  amount         Float
+  currency       String         @default("USD")
+  bookingDate    DateTime
+  confirmationNumber String?
+  notes          String?
+  organizationId String
+  createdById    String
+  departmentId   String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  trip          Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  supplier      Supplier     @relation(fields: [supplierId], references: [id])
+  createdBy     User         @relation(fields: [createdById], references: [id])
+  department    Department?  @relation(fields: [departmentId], references: [id])
+  activities    Activity[]
+
+  @@map("bookings")
+}
+
+enum BookingType {
+  FLIGHT
+  HOTEL
+  CAR_RENTAL
+  ACTIVITY
+  RESTAURANT
+  OTHER
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+// Supplier Management
+model Supplier {
+  id             String   @id @default(cuid())
+  name           String
+  type           SupplierType
+  email          String?
+  phone          String?
+  website        String?
+  address        String?
+  contactPerson  String?
+  rating         Float?   @default(0)
+  notes          String?
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bookings       Booking[]
+
+  @@map("suppliers")
+}
+
+enum SupplierType {
+  AIRLINE
+  HOTEL
+  CAR_RENTAL
+  ACTIVITY_PROVIDER
+  RESTAURANT
+  TOUR_OPERATOR
+  OTHER
+}
+
+// Stripe Subscription
+model Subscription {
+  id             String            @id @default(cuid())
+  organizationId String            @unique
+  stripeCustomerId String          @unique
+  stripeSubscriptionId String?     @unique
+  status         SubscriptionStatus @default(ACTIVE)
+  plan           SubscriptionPlan  @default(BASIC)
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean        @default(false)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  // Relations
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  UNPAID
+  TRIALING
+}
+
+enum SubscriptionPlan {
+  BASIC
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+// Activity Log for Transparency
+model Activity {
+  id             String      @id @default(cuid())
+  type           ActivityType
+  description    String
+  metadata       String?     // JSON string for additional data
+  organizationId String
+  userId         String?
+  tripId         String?
+  bookingId      String?
+  createdAt      DateTime    @default(now())
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id])
+  trip           Trip?        @relation(fields: [tripId], references: [id])
+  booking        Booking?     @relation(fields: [bookingId], references: [id])
+
+  @@map("activities")
+}
+
+enum ActivityType {
+  LEAD_CREATED
+  LEAD_UPDATED
+  TRIP_CREATED
+  TRIP_UPDATED
+  BOOKING_CREATED
+  BOOKING_UPDATED
+  SUPPLIER_CREATED
+  SUPPLIER_UPDATED
+  USER_LOGGED_IN
+  USER_CREATED
+  OTHER
+}
+
+// Notifications for cross-department transparency
+model Notification {
+  id             String           @id @default(cuid())
+  title           String
+  message         String
+  type            NotificationType
+  read            Boolean          @default(false)
+  organizationId  String
+  userId          String?
+  createdAt       DateTime         @default(now())
+
+  // Relations
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User?            @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+}
+
